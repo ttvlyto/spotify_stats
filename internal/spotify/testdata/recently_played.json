@@ -1,0 +1,62 @@
+{
+  "items": [
+    {
+      "track": {
+        "album": {
+          "album_type": "album",
+          "artists": [{"external_urls": {"spotify": "https://open.spotify.com/artist/0epOFNiUfyON9EYx7Tpr6V"}, "href": "https://api.spotify.com/v1/artists/0epOFNiUfyON9EYx7Tpr6V", "id": "0epOFNiUfyON9EYx7Tpr6V", "name": "The Strokes", "type": "artist", "uri": "spotify:artist:0epOFNiUfyON9EYx7Tpr6V"}],
+          "external_urls": {"spotify": "https://open.spotify.com/album/2k8KgmDp9oHrmu0MIj4XDE"},
+          "href": "https://api.spotify.com/v1/albums/2k8KgmDp9oHrmu0MIj4XDE",
+          "id": "2k8KgmDp9oHrmu0MIj4XDE",
+          "images": [
+            {"height": 640, "url": "https://i.scdn.co/image/ab67616d0000b27313f2466b83507515291acce4", "width": 640},
+            {"height": 300, "url": "https://i.scdn.co/image/ab67616d00001e0213f2466b83507515291acce4", "width": 300}
+          ],
+          "is_playable": true,
+          "name": "Is This It",
+          "release_date": "2001-07-30",
+          "release_date_precision": "day",
+          "total_tracks": 11,
+          "type": "album",
+          "uri": "spotify:album:2k8KgmDp9oHrmu0MIj4XDE"
+        },
+        "artists": [{"external_urls": {"spotify": "https://open.spotify.com/artist/0epOFNiUfyON9EYx7Tpr6V"}, "href": "https://api.spotify.com/v1/artists/0epOFNiUfyON9EYx7Tpr6V", "id": "0epOFNiUfyON9EYx7Tpr6V", "name": "The Strokes", "type": "artist", "uri": "spotify:artist:0epOFNiUfyON9EYx7Tpr6V"}],
+        "disc_number": 1,
+        "duration_ms": 153840,
+        "explicit": false,
+        "external_ids": {"isrc": "USRC10100001"},
+        "external_urls": {"spotify": "https://open.spotify.com/track/6gU7ohksNd6LsEJMWfDRhp"},
+        "href": "https://api.spotify.com/v1/tracks/6gU7ohksNd6LsEJMWfDRhp",
+        "id": "6gU7ohksNd6LsEJMWfDRhp",
+        "is_local": false,
+        "is_playable": true,
+        "name": "Is This It",
+        "track_number": 1,
+        "type": "track",
+        "uri": "spotify:track:6gU7ohksNd6LsEJMWfDRhp"
+      },
+      "played_at": "2026-08-02T06:28:18.927Z",
+      "context": {"type": "playlist", "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DXcBWIGoYBM5M", "external_urls": {"spotify": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"}, "uri": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"}
+    },
+    {
+      "track": {
+        "album": {"album_type": null, "artists": [], "id": null, "images": [], "name": "", "release_date": null, "release_date_precision": null, "type": "album", "uri": null},
+        "artists": [{"id": null, "name": "Someone", "type": "artist", "uri": null}],
+        "duration_ms": 200000,
+        "explicit": false,
+        "external_ids": {},
+        "id": null,
+        "is_local": true,
+        "name": "home recording",
+        "type": "track",
+        "uri": "spotify:local:Someone::home+recording:200"
+      },
+      "played_at": "2026-08-02T06:20:00.000Z",
+      "context": null
+    }
+  ],
+  "next": "https://api.spotify.com/v1/me/player/recently-played?before=1785651600000&limit=50",
+  "cursors": {"after": "1785652098927", "before": "1785651600000"},
+  "limit": 50,
+  "href": "https://api.spotify.com/v1/me/player/recently-played?limit=50"
+}
