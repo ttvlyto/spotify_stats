@@ -1,126 +1,120 @@
+// Command spotify-poller collects Spotify listening history into Postgres.
+//
+//	spotify-poller         poll every enabled user once, then exit (run by systemd)
+//	spotify-poller login   link a Spotify account through the browser
+//
+// Environment: SPOTIFY_ID, SPOTIFY_SECRET, DATABASE_URL (required),
+// SPOTIFY_REDIRECT_URI (optional).
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
-	"net/http"
+	"log/slog"
+	"os"
+	"strings"
 	"time"
 
-	"github.com/zmb3/spotify/v2/auth"
+	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/zmb3/spotify/v2"
+	"github.com/lyto/spotify-poller/internal/login"
+	"github.com/lyto/spotify-poller/internal/poller"
+	"github.com/lyto/spotify-poller/internal/spotify"
+	"github.com/lyto/spotify-poller/internal/store"
 )
 
-// redirectURI is the OAuth redirect URI for the application.
-// You must register an application at Spotify's developer portal
-// and enter this value.
-const redirectURI = "http://127.0.0.1:8080/callback"
-
-var (
-	auth = spotifyauth.New(
-		spotifyauth.WithRedirectURL(redirectURI),
-		spotifyauth.WithScopes(
-			spotifyauth.ScopeUserTopRead,
-			spotifyauth.ScopeUserReadRecentlyPlayed,
-			spotifyauth.ScopeUserReadCurrentlyPlaying,
-			spotifyauth.ScopeUserReadRecentlyPlayed,
-			spotifyauth.ScopePlaylistModifyPublic,
-			spotifyauth.ScopePlaylistModifyPrivate,
-		),
-	)
-	ch    = make(chan *spotify.Client)
-	state = "abc123"
+const (
+	defaultRedirectURI = "http://127.0.0.1:8080/callback"
+	runTimeout         = 5 * time.Minute
+	enrichLimit        = 20
 )
 
-func main() {
-	// first start an HTTP server
-	srv := &http.Server{Addr: ":8080"}
-	http.HandleFunc("/callback", completeAuth)
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		log.Println("Got request for:", r.URL.String())
-	})
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatal(err)
-		}
-	}()
+func main() { os.Exit(run(os.Args[1:])) }
 
-	url := auth.AuthURL(state)
-	fmt.Println("Please log in to Spotify by visiting the following page in your browser:", url)
+func run(args []string) int {
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	// wait for auth to complete
-	client := <-ch
+	isLogin := len(args) == 1 && args[0] == "login"
+	if len(args) > 0 && !isLogin {
+		fmt.Fprintln(os.Stderr, "usage: spotify-poller [login]")
+		return 1
+	}
+
+	cfg, dbURL, err := loadConfig(os.Getenv)
+	if err != nil {
+		log.Error("config", "err", err)
+		return 1
+	}
+
 	ctx := context.Background()
-
-	// use the client to make calls that require authorization
-	user, err := client.CurrentUser(context.Background())
+	pool, err := connect(ctx, dbURL)
 	if err != nil {
-		log.Fatal(err)
+		log.Error("database unreachable", "err", err)
+		return 1
 	}
-	fmt.Println("You are logged in as:", user.ID)
+	defer pool.Close()
+	st := store.New(pool)
 
-	//gets song thats currently playing
-	song, err := client.PlayerCurrentlyPlaying(ctx)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	fmt.Printf("item name %+v\n", song.Item.Name)
-	fmt.Printf("ctx %+v\n", song.PlaybackContext)
-
-	// gets songs that were recently played
-	recent, err := client.PlayerRecentlyPlayedOpt(ctx, &spotify.RecentlyPlayedOptions{
-		Limit: 50})
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	for index, value := range recent {
-		fmt.Printf("index: %d, value: ", index)
-		songName := value.Track
-		fmt.Println(songName)
-
-	}
-
-	songName := ""
-	for {
-		song, err := client.PlayerCurrentlyPlaying(ctx)
-		if err != nil {
-			fmt.Println("dying here")
-			log.Fatal(err)
+	if isLogin {
+		if err := login.Run(ctx, login.Options{Config: cfg, Store: st, Out: os.Stdout}); err != nil {
+			log.Error("login failed", "err", err)
+			return 1
 		}
-
-		if songName == song.Item.Name {
-			fmt.Println("Same Song")
-			fmt.Println(song.Progress / 1000)
-			fmt.Println(time.Now())
-			time.Sleep(30 * time.Second)
-			continue
-		}
-		songName = song.Item.Name
-
-		fmt.Printf("Song: %+v\n", song.Item.Name)
-		fmt.Printf("ctx %+v\n", song.PlaybackContext)
-
-		time.Sleep(30 * time.Second)
+		return 0
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, runTimeout)
+	defer cancel()
+	p := &poller.Poller{
+		Store:       st,
+		Log:         log,
+		EnrichLimit: enrichLimit,
+		NewClient: func(refreshToken string) poller.Spotify {
+			return spotify.New(ctx, cfg, refreshToken)
+		},
+	}
+	res, err := p.Run(ctx)
+	if err != nil {
+		log.Error("poll run failed", "err", err)
+		return 1
+	}
+	return poller.ExitCode(res)
 }
 
-func completeAuth(w http.ResponseWriter, r *http.Request) {
-	tok, err := auth.Token(r.Context(), state, r)
-	if err != nil {
-		http.Error(w, "Couldn't get token", http.StatusForbidden)
-		log.Fatal(err)
+func loadConfig(getenv func(string) string) (spotify.Config, string, error) {
+	var missing []string
+	require := func(key string) string {
+		v := getenv(key)
+		if v == "" {
+			missing = append(missing, key)
+		}
+		return v
 	}
-	if st := r.FormValue("state"); st != state {
-		http.NotFound(w, r)
-		log.Fatalf("State mismatch: %s != %s\n", st, state)
+	cfg := spotify.Config{
+		ClientID:     require("SPOTIFY_ID"),
+		ClientSecret: require("SPOTIFY_SECRET"),
+		RedirectURL:  getenv("SPOTIFY_REDIRECT_URI"),
 	}
+	dbURL := require("DATABASE_URL")
+	if len(missing) > 0 {
+		return spotify.Config{}, "", fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
+	}
+	if cfg.RedirectURL == "" {
+		cfg.RedirectURL = defaultRedirectURI
+	}
+	return cfg, dbURL, nil
+}
 
-	// use the token to get an authenticated client
-	client := spotify.New(auth.Client(r.Context(), tok))
-	fmt.Fprintf(w, "Login Completed!")
-	ch <- client
+func connect(ctx context.Context, dbURL string) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		return nil, err
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
 }
