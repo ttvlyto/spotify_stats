@@ -93,7 +93,7 @@ For each user returned by `ListPollableUsers` (`poll_enabled AND refresh_token I
 3. **Gap check:** if 50 items came back and the oldest `played_at` is newer than the user's `last_played_at` (which is not NULL), log a `WARN "possible gap"`. Plays older than the window cannot be recovered.
 4. **Save** with `SavePlays` in one transaction, in FK-safe order (artists → albums → tracks → track_artists → plays):
    - artists: `ON CONFLICT (id) DO NOTHING`.
-   - albums: `ON CONFLICT (id) DO UPDATE SET col = COALESCE(albums.col, EXCLUDED.col)` for `album_type`, `release_date`, `release_date_precision`, `total_tracks`, `image_url`. This fills in rows written by the old code without ever overwriting existing values.
+   - albums: `ON CONFLICT (id) DO UPDATE SET col = COALESCE(NULLIF(albums.col, ''), EXCLUDED.col)` for `album_type`, `release_date`, `release_date_precision`, `image_url` (and `NULLIF(albums.total_tracks, 0)` for `total_tracks`). This fills in rows written by the old code, which stored unmapped fields as `''` or `0`, without ever overwriting real values. New rows store empty values as NULL.
    - tracks: same `COALESCE` fill-in for `isrc`, `explicit` and `album_id`.
    - track_artists, plays: `ON CONFLICT DO NOTHING`.
    - users: always set `last_polled_at = now()` and `poll_failures = 0`, clear `last_error`, and when the batch is not empty set `last_played_at = GREATEST(last_played_at, newest)`. This fixes the old behaviour, which skipped the update when the batch was empty.

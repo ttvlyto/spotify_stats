@@ -189,10 +189,13 @@ SELECT spotify_id, last_polled_at, last_played_at, poll_failures, last_error
 The new poller fills in album/track fields the old code dropped, and fetches artist images (20 per run). These counts should go down over the following days. Albums and tracks only fill in when one of their tracks is played again, so old one-off plays may stay NULL.
 
 ```sql
-SELECT count(*) FILTER (WHERE release_date IS NULL) AS albums_missing_release,
-       count(*) FILTER (WHERE image_url    IS NULL) AS albums_missing_image
+-- The old poller stored unmapped album fields as '' (not NULL), hence NULLIF.
+SELECT count(*) FILTER (WHERE NULLIF(album_type, '')   IS NULL) AS albums_missing_type,
+       count(*) FILTER (WHERE NULLIF(release_date, '') IS NULL) AS albums_missing_release,
+       count(*) FILTER (WHERE image_url IS NULL)                AS albums_missing_image
   FROM albums;
 SELECT count(*) FILTER (WHERE isrc IS NULL) AS tracks_missing_isrc FROM tracks;
+-- '' means "checked, Spotify has no image"; only NULL is still pending.
 SELECT count(*) FILTER (WHERE image_url IS NULL) AS artists_missing_image FROM artists;
 ```
 
