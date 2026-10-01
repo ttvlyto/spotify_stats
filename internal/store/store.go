@@ -56,7 +56,7 @@ func (s *Store) ListPollableUsers(ctx context.Context) ([]User, error) {
 
 // SavePlays stores one batch in a single transaction, in FK-safe order:
 // artists -> albums -> tracks -> track_artists -> plays. Replayed items are
-// no-ops. Album and track fields that are missing (NULL, or '' / 0 as the
+// no-ops. Album and track fields that are missing (NULL, or empty string / 0 as the
 // old poller wrote them) are filled in; existing values are never
 // overwritten. Always marks the user as polled. Returns the number of new plays.
 func (s *Store) SavePlays(ctx context.Context, userID string, items []spotify.PlayItem) (int, error) {
@@ -198,7 +198,7 @@ func (s *Store) UpsertUser(ctx context.Context, u NewUser) (bool, error) {
 }
 
 // ArtistsMissingImages returns artists never checked for an image
-// (image_url NULL). '' means checked and Spotify has none.
+// (image_url NULL). An empty string means checked and Spotify has none.
 func (s *Store) ArtistsMissingImages(ctx context.Context, limit int) ([]string, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT id FROM artists WHERE image_url IS NULL ORDER BY fetched_at, id LIMIT $1`, limit)
@@ -208,7 +208,7 @@ func (s *Store) ArtistsMissingImages(ctx context.Context, limit int) ([]string, 
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// SetArtistImage stores an artist's image URL ('' = Spotify has none).
+// SetArtistImage stores an artist's image URL (empty string = Spotify has none).
 func (s *Store) SetArtistImage(ctx context.Context, artistID, url string) error {
 	_, err := s.pool.Exec(ctx,
 		`UPDATE artists SET image_url = $2, fetched_at = now() WHERE id = $1`, artistID, url)
