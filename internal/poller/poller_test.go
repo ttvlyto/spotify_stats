@@ -68,11 +68,19 @@ func (s *fakeStore) SavePlays(_ context.Context, userID string, items []spotify.
 	s.saved[userID] = len(items)
 	return len(items), nil
 }
-func (s *fakeStore) RecordFailure(_ context.Context, userID string, err error) error {
+
+// RecordFailure and SaveRefreshToken reject a dead context, as pgx does.
+func (s *fakeStore) RecordFailure(ctx context.Context, userID string, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	s.failures[userID] = err
 	return nil
 }
-func (s *fakeStore) SaveRefreshToken(_ context.Context, userID, token string) error {
+func (s *fakeStore) SaveRefreshToken(ctx context.Context, userID, token string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	s.tokens[userID] = token
 	return nil
 }
@@ -167,6 +175,25 @@ func TestRunSavesRotatedToken(t *testing.T) {
 	want := map[string]string{"id-a": "rt-a-new", "id-c": "rt-c-new"}
 	if !maps.Equal(st.tokens, want) {
 		t.Fatalf("tokens = %v, want %v", st.tokens, want)
+	}
+}
+
+func TestRunBookkeepingSurvivesRunDeadline(t *testing.T) {
+	st := newFakeStore(user("a"))
+	p, _ := newTestPoller(st, map[string]*fakeClient{
+		"rt-a": {err: context.DeadlineExceeded, refresh: "rt-a-new"}, // rotated, then the run deadline hit
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := p.Run(ctx)
+	if err != nil || res.Failed != 1 {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if st.tokens["id-a"] != "rt-a-new" {
+		t.Fatalf("rotated token lost after deadline: tokens=%v", st.tokens)
+	}
+	if !errors.Is(st.failures["id-a"], context.DeadlineExceeded) {
+		t.Fatalf("failure not recorded after deadline: failures=%v", st.failures)
 	}
 }
 

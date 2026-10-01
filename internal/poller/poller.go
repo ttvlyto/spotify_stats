@@ -16,6 +16,9 @@ import (
 // recentlyPlayedLimit is the most Spotify returns; a full page may mean older plays were missed.
 const recentlyPlayedLimit = 50
 
+// bookkeepingTimeout bounds the token and failure writes after each user.
+const bookkeepingTimeout = 10 * time.Second
+
 // Spotify is the part of *spotify.Client the poller uses.
 type Spotify interface {
 	RecentlyPlayed(ctx context.Context) ([]spotify.PlayItem, error)
@@ -65,16 +68,21 @@ func (p *Poller) Run(ctx context.Context) (Result, error) {
 	for _, u := range users {
 		c := p.NewClient(u.RefreshToken)
 		err := p.pollUser(ctx, u, c)
+		// Bookkeeping must land even if the run deadline is what failed the
+		// poll, so it gets its own short deadline instead of the run's.
+		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bookkeepingTimeout)
 		// Even after a failed fetch: Spotify may already have rotated the token.
-		p.persistToken(ctx, u, c)
+		p.persistToken(bctx, u, c)
 		if err != nil {
 			res.Failed++
 			p.Log.Error("poll failed", "user", u.SpotifyID, "err", err)
-			if rerr := p.Store.RecordFailure(ctx, u.ID, err); rerr != nil {
+			if rerr := p.Store.RecordFailure(bctx, u.ID, err); rerr != nil {
 				p.Log.Error("record failure", "user", u.SpotifyID, "err", rerr)
 			}
+			cancel()
 			continue
 		}
+		cancel()
 		if enricher == nil {
 			enricher = c
 		}
