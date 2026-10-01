@@ -1,0 +1,7 @@
+# built binary
+/spotify-poller
+# probe output / DB dumps contain personal data and refresh tokens
+probe-out/
+*.dump
+# plan-execution scratch
+.superpowers/
